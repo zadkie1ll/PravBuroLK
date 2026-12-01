@@ -19,9 +19,7 @@ from ..config import settings
 from ..db import get_db
 from ..models import BOT_PREVIEW_USER_AGENTS, BotBlock, MarketingClick, MarketingLink, UtmMedium, UtmSource
 from ..schemas import (
-    AddBotBlockPayload,
     AddDictionaryValuePayload,
-    BotBlockItem,
     CreateMarketingLinkPayload,
     CreateMarketingLinkResponse,
     DictionariesResponse,
@@ -69,8 +67,7 @@ def _generate_unique_source(db: Session) -> str:
 
 def _build_destination_with_utm(link: MarketingLink) -> str:
     if link.link_type == "bot":
-        parts = [link.bot_block.key, link.utm_source.code, link.utm_medium.code, link.utm_campaign]
-        return f"{BOT_BASE_URL}?start=" + "_".join(parts)
+        return f"{BOT_BASE_URL}?start=start"
 
     params = {}
     if link.link_type == "site":
@@ -111,18 +108,13 @@ def _link_out(link: MarketingLink) -> MarketingLinkOut:
 def get_dictionaries(all_values: bool = False, db: Session = Depends(get_db)):
     src_q = db.query(UtmSource)
     med_q = db.query(UtmMedium)
-    block_q = db.query(BotBlock)
     if not all_values:
         src_q = src_q.filter(UtmSource.is_active.is_(True))
         med_q = med_q.filter(UtmMedium.is_active.is_(True))
-        block_q = block_q.filter(BotBlock.is_active.is_(True))
 
     return DictionariesResponse(
         utm_sources=[DictionaryItem(id=s.id, code=s.code, is_active=s.is_active) for s in src_q.order_by(UtmSource.code)],
         utm_mediums=[DictionaryItem(id=m.id, code=m.code, is_active=m.is_active) for m in med_q.order_by(UtmMedium.code)],
-        bot_blocks=[
-            BotBlockItem(id=b.id, key=b.key, title=b.title, is_active=b.is_active) for b in block_q.order_by(BotBlock.key)
-        ],
     )
 
 
@@ -176,33 +168,6 @@ def toggle_utm_medium(item_id: int, db: Session = Depends(get_db)):
     obj.is_active = not obj.is_active
     db.commit()
     return DictionaryItem(id=obj.id, code=obj.code, is_active=obj.is_active)
-
-
-@router.post("/dictionaries/bot-blocks", response_model=BotBlockItem)
-def add_bot_block(payload: AddBotBlockPayload, db: Session = Depends(get_db)):
-    key = payload.key.strip().lower()
-    title = payload.title.strip()
-    _validate_free_text(key, "key")
-    if not key or not title:
-        raise HTTPException(status_code=400, detail="Заполните ключ и название.")
-    existing = db.query(BotBlock).filter(BotBlock.key == key).first()
-    if existing:
-        return BotBlockItem(id=existing.id, key=existing.key, title=existing.title, is_active=existing.is_active)
-    obj = BotBlock(key=key, title=title)
-    db.add(obj)
-    db.commit()
-    db.refresh(obj)
-    return BotBlockItem(id=obj.id, key=obj.key, title=obj.title, is_active=obj.is_active)
-
-
-@router.patch("/dictionaries/bot-blocks/{item_id}/toggle", response_model=BotBlockItem)
-def toggle_bot_block(item_id: int, db: Session = Depends(get_db)):
-    obj = db.query(BotBlock).filter(BotBlock.id == item_id).first()
-    if not obj:
-        raise HTTPException(status_code=404, detail="Не найдено.")
-    obj.is_active = not obj.is_active
-    db.commit()
-    return BotBlockItem(id=obj.id, key=obj.key, title=obj.title, is_active=obj.is_active)
 
 
 @router.get("/known-values", response_model=KnownValuesResponse)
@@ -304,12 +269,8 @@ def create_link(payload: CreateMarketingLinkPayload, db: Session = Depends(get_d
     for field, value in (("utm_campaign", utm_campaign), ("utm_content", utm_content), ("utm_term", utm_term)):
         _validate_free_text(value, field)
 
-    bot_block = None
     destination = (payload.destination or "").strip()
     if payload.link_type == "bot":
-        bot_block = db.query(BotBlock).filter(BotBlock.id == payload.bot_block_id, BotBlock.is_active.is_(True)).first()
-        if not bot_block:
-            raise HTTPException(status_code=400, detail="Выберите блок бота.")
         destination = BOT_BASE_URL
     elif not destination:
         raise HTTPException(status_code=400, detail="Укажите целевую ссылку.")
@@ -324,7 +285,7 @@ def create_link(payload: CreateMarketingLinkPayload, db: Session = Depends(get_d
             MarketingLink.utm_campaign == utm_campaign,
             MarketingLink.utm_content == utm_content,
             MarketingLink.utm_term == utm_term,
-            MarketingLink.bot_block_id == (bot_block.id if bot_block else None),
+            MarketingLink.bot_block_id.is_(None),
         )
         .first()
     )
@@ -340,7 +301,6 @@ def create_link(payload: CreateMarketingLinkPayload, db: Session = Depends(get_d
         utm_campaign=utm_campaign,
         utm_content=utm_content,
         utm_term=utm_term,
-        bot_block_id=bot_block.id if bot_block else None,
     )
     db.add(link)
     try:
@@ -357,7 +317,7 @@ def create_link(payload: CreateMarketingLinkPayload, db: Session = Depends(get_d
                 MarketingLink.utm_campaign == utm_campaign,
                 MarketingLink.utm_content == utm_content,
                 MarketingLink.utm_term == utm_term,
-                MarketingLink.bot_block_id == (bot_block.id if bot_block else None),
+                MarketingLink.bot_block_id.is_(None),
             )
             .first()
         )

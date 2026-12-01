@@ -53,17 +53,9 @@ export interface DictionaryItem {
   is_active: boolean;
 }
 
-export interface BotBlockItem {
-  id: number;
-  key: string;
-  title: string;
-  is_active: boolean;
-}
-
 export interface DictionariesResponse {
   utm_sources: DictionaryItem[];
   utm_mediums: DictionaryItem[];
-  bot_blocks: BotBlockItem[];
 }
 
 export interface MarketingLinkOut {
@@ -93,7 +85,6 @@ export interface CreateMarketingLinkPayload {
   utm_campaign: string;
   utm_content?: string;
   utm_term?: string;
-  bot_block_id?: number;
 }
 
 export interface MarketingStatsRow {
@@ -180,11 +171,6 @@ export const marketingApi = {
     request<DictionaryItem>("/api/marketing/dictionaries/utm-mediums", { method: "POST", body: JSON.stringify({ code }) }),
   toggleUtmMedium: (id: number) =>
     request<DictionaryItem>(`/api/marketing/dictionaries/utm-mediums/${id}/toggle`, { method: "PATCH" }),
-
-  addBotBlock: (key: string, title: string) =>
-    request<BotBlockItem>("/api/marketing/dictionaries/bot-blocks", { method: "POST", body: JSON.stringify({ key, title }) }),
-  toggleBotBlock: (id: number) =>
-    request<BotBlockItem>(`/api/marketing/dictionaries/bot-blocks/${id}/toggle`, { method: "PATCH" }),
 
   createLink: (payload: CreateMarketingLinkPayload) =>
     request<CreateMarketingLinkResponse>("/api/marketing/links", { method: "POST", body: JSON.stringify(payload) }),

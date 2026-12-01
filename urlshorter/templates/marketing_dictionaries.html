@@ -84,33 +84,6 @@
         </form>
     </div>
 
-    <div class="block">
-        <h2>Блоки бота</h2>
-        <table>
-            {% for b in bot_blocks %}
-            <tr class="{% if not b.is_active %}hidden-row{% endif %}">
-                <td>{{ b.key }} — {{ b.title }}</td>
-                <td><span class="badge {% if b.is_active %}active{% else %}hidden{% endif %}">{% if b.is_active %}активен{% else %}скрыт{% endif %}</span></td>
-                <td style="text-align:right;">
-                    <form method="post" style="display:inline;">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="toggle_bot_block">
-                        <input type="hidden" name="id" value="{{ b.id }}">
-                        <button type="submit" class="toggle-btn">{% if b.is_active %}Скрыть{% else %}Показать{% endif %}</button>
-                    </form>
-                </td>
-            </tr>
-            {% endfor %}
-        </table>
-        <form method="post" class="add-form">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="add_bot_block">
-            <input type="text" name="key" placeholder="ключ, например newblock" pattern="[a-z0-9\-]+" required style="max-width:160px;">
-            <input type="text" name="title" placeholder="описание блока" required>
-            <button type="submit">Добавить</button>
-        </form>
-    </div>
-
     <p class="hint">Значения не удаляются насовсем — «Скрыть» просто убирает их из выпадающих списков при создании новых ссылок. Уже созданные ссылки со скрытым значением продолжают работать как обычно.</p>
 </div>
 </body>

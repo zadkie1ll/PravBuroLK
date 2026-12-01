@@ -1,6 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
 import {
-  BotBlockItem,
   CreateMarketingLinkResponse,
   DictionaryItem,
   KnownValuesResponse,
@@ -15,14 +14,12 @@ const hintClass = "mt-1 text-xs text-gray-500";
 export function CreateLinkPage() {
   const [utmSources, setUtmSources] = useState<DictionaryItem[]>([]);
   const [utmMediums, setUtmMediums] = useState<DictionaryItem[]>([]);
-  const [botBlocks, setBotBlocks] = useState<BotBlockItem[]>([]);
   const [known, setKnown] = useState<KnownValuesResponse>({ campaigns: [], contents: [], terms: [] });
 
   const [linkType, setLinkType] = useState<"site" | "bot" | "other">("site");
   const [destination, setDestination] = useState("");
   const [utmSourceId, setUtmSourceId] = useState<number | "">("");
   const [utmMediumId, setUtmMediumId] = useState<number | "">("");
-  const [botBlockId, setBotBlockId] = useState<number | "">("");
   const [campaign, setCampaign] = useState("");
   const [content, setContent] = useState("");
   const [term, setTerm] = useState("");
@@ -35,10 +32,8 @@ export function CreateLinkPage() {
     marketingApi.dictionaries().then((d) => {
       setUtmSources(d.utm_sources);
       setUtmMediums(d.utm_mediums);
-      setBotBlocks(d.bot_blocks);
       if (d.utm_sources[0]) setUtmSourceId(d.utm_sources[0].id);
       if (d.utm_mediums[0]) setUtmMediumId(d.utm_mediums[0].id);
-      if (d.bot_blocks[0]) setBotBlockId(d.bot_blocks[0].id);
     });
     marketingApi.knownValues().then(setKnown);
   }, []);
@@ -57,7 +52,6 @@ export function CreateLinkPage() {
         utm_campaign: campaign,
         utm_content: content,
         utm_term: term,
-        bot_block_id: linkType === "bot" ? Number(botBlockId) : undefined,
       });
       setResult(response);
       marketingApi.knownValues().then(setKnown);
@@ -141,19 +135,6 @@ export function CreateLinkPage() {
             </select>
             <p className={hintClass}>cpc — платный трафик, organic — бесплатный.</p>
           </div>
-
-          {linkType === "bot" && (
-            <div>
-              <label className={labelClass}>Блок бота</label>
-              <select className={inputClass} value={botBlockId} onChange={(e) => setBotBlockId(Number(e.target.value))}>
-                {botBlocks.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.key} — {b.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
 
           <div>
             <label className={labelClass}>utm_campaign</label>

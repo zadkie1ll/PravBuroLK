@@ -72,15 +72,6 @@
         </select>
         <div class="hint">cpc — платный трафик, organic — бесплатный.</div>
 
-        <div data-bot-only>
-            <label for="bot_block">Блок бота</label>
-            <select name="bot_block" id="bot_block">
-                {% for b in bot_blocks %}
-                    <option value="{{ b.id }}">{{ b.key }} — {{ b.title }}</option>
-                {% endfor %}
-            </select>
-        </div>
-
         <label for="utm_campaign">utm_campaign</label>
         <input type="text" name="utm_campaign" id="utm_campaign" required pattern="[a-z0-9\-]+" list="campaign-suggestions">
         <datalist id="campaign-suggestions">
@@ -106,14 +97,11 @@
 
 <script>
     const typeSelect = document.getElementById('link_type');
-    const botOnly = document.querySelectorAll('[data-bot-only]');
     const nonBot = document.querySelectorAll('[data-non-bot]');
 
     function toggleFields() {
         const isBot = typeSelect.value === 'bot';
-        botOnly.forEach(el => el.style.display = isBot ? 'block' : 'none');
         nonBot.forEach(el => el.style.display = isBot ? 'none' : 'block');
-        document.getElementById('bot_block').required = isBot;
         document.getElementById('destination').required = !isBot;
     }
 

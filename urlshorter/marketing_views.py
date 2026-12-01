@@ -16,7 +16,6 @@ from django.views.decorators.csrf import csrf_exempt
 
 from .models import (
     BOT_PREVIEW_USER_AGENTS,
-    BotBlock,
     MarketingClick,
     MarketingLink,
     UrlShortener,
@@ -76,8 +75,7 @@ def _generate_unique_source():
 
 def _build_destination_with_utm(link: MarketingLink) -> str:
     if link.link_type == MarketingLink.LINK_TYPE_BOT:
-        parts = [link.bot_block.key, link.utm_source.code, link.utm_medium.code, link.utm_campaign]
-        return f"{BOT_BASE_URL}?start=" + "_".join(parts)
+        return f"{BOT_BASE_URL}?start=start"
 
     params = {}
     if link.link_type == MarketingLink.LINK_TYPE_SITE:
@@ -102,7 +100,6 @@ def _build_public_link(link: MarketingLink, request) -> str:
 def marketing_link_form(request):
     utm_sources = UtmSource.objects.filter(is_active=True).order_by("code")
     utm_mediums = UtmMedium.objects.filter(is_active=True).order_by("code")
-    bot_blocks = BotBlock.objects.filter(is_active=True).order_by("key")
 
     known_campaigns = MarketingLink.objects.exclude(utm_campaign="").values_list("utm_campaign", flat=True).distinct()
     known_contents = MarketingLink.objects.exclude(utm_content="").values_list("utm_content", flat=True).distinct()
@@ -120,7 +117,8 @@ def marketing_link_form(request):
         utm_campaign = request.POST.get("utm_campaign", "").strip().lower()
         utm_content = request.POST.get("utm_content", "").strip().lower()
         utm_term = request.POST.get("utm_term", "").strip().lower()
-        bot_block_obj = None
+        if "bot_block" in request.POST or "bot_block_id" in request.POST:
+            errors.append("Создание ссылок с блоком бота отключено.")
 
         if link_type not in dict(MarketingLink.LINK_TYPE_CHOICES):
             errors.append("Не выбран тип назначения.")
@@ -132,9 +130,6 @@ def marketing_link_form(request):
             errors.append("Заполните utm_campaign.")
 
         if link_type == MarketingLink.LINK_TYPE_BOT:
-            bot_block_obj = BotBlock.objects.filter(id=request.POST.get("bot_block"), is_active=True).first()
-            if not bot_block_obj:
-                errors.append("Выберите блок бота.")
             destination = BOT_BASE_URL
         elif not destination:
             errors.append("Укажите целевую ссылку.")
@@ -155,7 +150,7 @@ def marketing_link_form(request):
                 utm_campaign=utm_campaign,
                 utm_content=utm_content,
                 utm_term=utm_term,
-                bot_block=bot_block_obj,
+                bot_block__isnull=True,
             ).first()
 
             if existing:
@@ -170,13 +165,11 @@ def marketing_link_form(request):
                     utm_campaign=utm_campaign,
                     utm_content=utm_content,
                     utm_term=utm_term,
-                    bot_block=bot_block_obj,
                 )
 
     return render(request, "marketing_link_form.html", {
         "utm_sources": utm_sources,
         "utm_mediums": utm_mediums,
-        "bot_blocks": bot_blocks,
         "errors": errors,
         "result_link": result_link,
         "is_existing": is_existing,
@@ -318,25 +311,9 @@ def marketing_dictionaries(request):
             obj.is_active = not obj.is_active
             obj.save()
 
-        elif action == "add_bot_block":
-            key = request.POST.get("key", "").strip().lower()
-            title = request.POST.get("title", "").strip()
-            if key and title:
-                try:
-                    validate_utm_free_text(key)
-                    BotBlock.objects.get_or_create(key=key, defaults={"title": title})
-                except ValidationError:
-                    pass
-
-        elif action == "toggle_bot_block":
-            obj = get_object_or_404(BotBlock, id=request.POST.get("id"))
-            obj.is_active = not obj.is_active
-            obj.save()
-
         return redirect("marketing_dictionaries")
 
     return render(request, "marketing_dictionaries.html", {
         "utm_sources": UtmSource.objects.order_by("-is_active", "code"),
         "utm_mediums": UtmMedium.objects.order_by("-is_active", "code"),
-        "bot_blocks": BotBlock.objects.order_by("-is_active", "key"),
     })

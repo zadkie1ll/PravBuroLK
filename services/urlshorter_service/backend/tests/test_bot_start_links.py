@@ -1,0 +1,124 @@
+import unittest
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.auth import require_staff
+from app.db import Base, get_db
+from app.main import app
+from app.models import BotBlock, MarketingClick, MarketingLink, UtmMedium, UtmSource
+from app.routers.marketing import BOT_BASE_URL
+
+
+class BotStartLinksTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine(
+            "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool,
+        )
+        Base.metadata.create_all(self.engine)
+        self.db = Session(self.engine)
+        self.source = UtmSource(code="vk")
+        self.medium = UtmMedium(code="social")
+        self.block = BotBlock(key="banki", title="Банки", is_active=False)
+        self.db.add_all([self.source, self.medium, self.block])
+        self.db.commit()
+        self.payload = {
+            "link_type": "bot",
+            "utm_source_id": self.source.id,
+            "utm_medium_id": self.medium.id,
+            "utm_campaign": "campaign",
+        }
+        app.dependency_overrides[get_db] = lambda: self.db
+        app.dependency_overrides[require_staff] = lambda: {"is_staff": True}
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        self.client.close()
+        app.dependency_overrides.clear()
+        self.db.close()
+        self.engine.dispose()
+
+    def legacy_link(self, source, block_id):
+        link = MarketingLink(
+            source=source, link_type="bot", destination=BOT_BASE_URL,
+            utm_source_id=self.source.id, utm_medium_id=self.medium.id,
+            utm_campaign="legacy", bot_block_id=block_id,
+        )
+        self.db.add(link)
+        self.db.commit()
+        return link
+
+    def test_create_bot_link_without_block_and_reuse_it(self):
+        response = self.client.post("/api/marketing/links", json=self.payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIsNone(response.json()["link"]["bot_block"])
+        self.assertFalse(response.json()["is_existing"])
+        repeat = self.client.post("/api/marketing/links", json=self.payload)
+        self.assertTrue(repeat.json()["is_existing"])
+        self.assertEqual(repeat.json()["link"]["id"], response.json()["link"]["id"])
+        self.assertIsNone(self.db.query(MarketingLink).one().bot_block_id)
+
+    def test_block_selection_is_rejected_by_api(self):
+        for key in ("bot_block_id", "bot_block"):
+            with self.subTest(key=key):
+                response = self.client.post(
+                    "/api/marketing/links", json={**self.payload, key: self.block.id},
+                )
+                self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(self.db.query(MarketingLink).count(), 0)
+
+    def test_block_management_endpoints_are_removed(self):
+        self.assertEqual(
+            self.client.post("/api/marketing/dictionaries/bot-blocks", json={"key": "new", "title": "New"}).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.patch(f"/api/marketing/dictionaries/bot-blocks/{self.block.id}/toggle").status_code,
+            404,
+        )
+        self.assertNotIn("bot_blocks", self.client.get("/api/marketing/dictionaries").json())
+
+    def test_old_disabled_block_and_blockless_links_start_normally(self):
+        for source, block_id in (("legacy", self.block.id), ("blockless", None)):
+            with self.subTest(source=source):
+                link = self.legacy_link(source, block_id)
+                for _ in range(2):
+                    response = self.client.get(f"/go?source={source}", follow_redirects=False)
+                    self.assertEqual(response.status_code, 302)
+                    self.assertEqual(response.headers["location"], f"{BOT_BASE_URL}?start=start")
+                self.assertEqual(
+                    self.db.query(MarketingClick).filter_by(link_id=link.id).count(), 1,
+                )
+        self.assertEqual(self.db.query(BotBlock).one().key, "banki")
+
+    def test_new_bot_link_redirect_and_stats_use_start(self):
+        response = self.client.post("/api/marketing/links", json=self.payload)
+        source = response.json()["link"]["source"]
+        redirect = self.client.get(f"/go?source={source}", follow_redirects=False)
+        self.assertEqual(redirect.headers["location"], f"{BOT_BASE_URL}?start=start")
+        stats = self.client.get("/api/marketing/stats")
+        self.assertEqual(stats.status_code, 200, stats.text)
+        self.assertEqual(stats.json()["rows"], [{"group_value": f"{BOT_BASE_URL}?start=start", "clicks": 1}])
+
+    def test_site_and_other_links_keep_their_utm_parameters(self):
+        for kind in ("site", "other"):
+            with self.subTest(kind=kind):
+                response = self.client.post("/api/marketing/links", json={
+                    **self.payload, "link_type": kind, "destination": "https://example.com/?existing=1",
+                    "utm_content": "video", "utm_term": "term",
+                })
+                self.assertEqual(response.status_code, 200, response.text)
+                source = response.json()["link"]["source"]
+                redirect = self.client.get(f"/go?source={source}", follow_redirects=False)
+                destination = redirect.headers["location"]
+                self.assertIn("existing=1&utm_", destination)
+                self.assertIn("utm_campaign=campaign", destination)
+                self.assertIn("utm_content=video", destination)
+                self.assertIn("utm_term=term", destination)
+                self.assertEqual("utm_source=vk" in destination, kind == "site")
+
+
+if __name__ == "__main__":
+    unittest.main()

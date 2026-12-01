@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class SourceStat(BaseModel):
@@ -50,29 +50,18 @@ class DictionaryItem(BaseModel):
     is_active: bool
 
 
-class BotBlockItem(BaseModel):
-    id: int
-    key: str
-    title: str
-    is_active: bool
-
-
 class DictionariesResponse(BaseModel):
     utm_sources: list[DictionaryItem]
     utm_mediums: list[DictionaryItem]
-    bot_blocks: list[BotBlockItem]
 
 
 class AddDictionaryValuePayload(BaseModel):
     code: str
 
 
-class AddBotBlockPayload(BaseModel):
-    key: str
-    title: str
-
-
 class CreateMarketingLinkPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     link_type: str
     destination: str | None = None
     utm_source_id: int
@@ -80,7 +69,6 @@ class CreateMarketingLinkPayload(BaseModel):
     utm_campaign: str
     utm_content: str = ""
     utm_term: str = ""
-    bot_block_id: int | None = None
 
 
 class MarketingLinkOut(BaseModel):

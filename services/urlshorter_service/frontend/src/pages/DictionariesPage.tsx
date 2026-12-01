@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { BotBlockItem, DictionariesResponse, DictionaryItem, marketingApi } from "../api/client";
+import { DictionariesResponse, DictionaryItem, marketingApi } from "../api/client";
 
 const badgeClass = (active: boolean) =>
   `rounded-full px-2 py-0.5 text-xs font-medium ${active ? "bg-green-100 text-green-700" : "bg-gray-200 text-gray-600"}`;
@@ -19,8 +19,6 @@ export function DictionariesPage() {
   const [data, setData] = useState<DictionariesResponse | null>(null);
   const [newSourceCode, setNewSourceCode] = useState("");
   const [newMediumCode, setNewMediumCode] = useState("");
-  const [newBlockKey, setNewBlockKey] = useState("");
-  const [newBlockTitle, setNewBlockTitle] = useState("");
 
   function load() {
     marketingApi.dictionaries(true).then(setData);
@@ -41,17 +39,6 @@ export function DictionariesPage() {
     if (!newMediumCode.trim()) return;
     await marketingApi.addUtmMedium(newMediumCode.trim().toLowerCase());
     setNewMediumCode("");
-    load();
-  }
-
-  async function addBlock(e: FormEvent) {
-    e.preventDefault();
-    if (!newBlockKey.trim() || !newBlockTitle.trim()) return;
-    // key — то же значение, что заводится в DEEPLINK_BLOCKS бота (tg_bot/app/handlers.py),
-    // иначе ссылка будет вести на несуществующий в боте блок.
-    await marketingApi.addBotBlock(newBlockKey.trim().toLowerCase(), newBlockTitle.trim());
-    setNewBlockKey("");
-    setNewBlockTitle("");
     load();
   }
 
@@ -111,45 +98,6 @@ export function DictionariesPage() {
             Добавить
           </button>
         </form>
-      </div>
-
-      <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-        <h2 className="mb-3 text-sm font-semibold">Блоки бота</h2>
-        <div className="divide-y divide-gray-100">
-          {data.bot_blocks.map((b: BotBlockItem) => (
-            <div key={b.id} className="flex items-center justify-between py-2">
-              <div className="flex items-center gap-2">
-                <span className={b.is_active ? "" : "text-gray-400"}>
-                  {b.key} — {b.title}
-                </span>
-                <span className={badgeClass(b.is_active)}>{b.is_active ? "активен" : "скрыт"}</span>
-              </div>
-              <Toggle active={b.is_active} onClick={() => marketingApi.toggleBotBlock(b.id).then(load)} />
-            </div>
-          ))}
-        </div>
-        <form onSubmit={addBlock} className="mt-3 flex flex-wrap gap-2">
-          <input
-            placeholder="ключ, например banki"
-            pattern="[a-z0-9\-]+"
-            value={newBlockKey}
-            onChange={(e) => setNewBlockKey(e.target.value)}
-            className="w-32 rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:border-gray-500 focus:outline-none focus:ring-1 focus:ring-gray-500"
-          />
-          <input
-            placeholder="название, например «Гайд про банки»"
-            value={newBlockTitle}
-            onChange={(e) => setNewBlockTitle(e.target.value)}
-            className="min-w-[12rem] flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:border-gray-500 focus:outline-none focus:ring-1 focus:ring-gray-500"
-          />
-          <button type="submit" className="rounded-lg bg-[#1c1c1e] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#333]">
-            Добавить
-          </button>
-        </form>
-        <p className="mt-3 text-xs text-gray-400">
-          Ключ должен совпадать с тем, что заведено в DEEPLINK_BLOCKS бота (tg_bot/app/handlers.py) —
-          иначе ссылка будет вести на несуществующий в боте раздел.
-        </p>
       </div>
 
       <p className="text-center text-xs text-gray-400">
