@@ -8,12 +8,13 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Count
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.dateparse import parse_date
 from django.views.decorators.csrf import csrf_exempt
 
+from .bot_links import bot_link_metadata, bot_start_parameter
 from .models import (
     BOT_PREVIEW_USER_AGENTS,
     MarketingClick,
@@ -75,7 +76,7 @@ def _generate_unique_source():
 
 def _build_destination_with_utm(link: MarketingLink) -> str:
     if link.link_type == MarketingLink.LINK_TYPE_BOT:
-        return f"{BOT_BASE_URL}?start=start"
+        return f"{BOT_BASE_URL}?start={bot_start_parameter(link)}"
 
     params = {}
     if link.link_type == MarketingLink.LINK_TYPE_SITE:
@@ -178,6 +179,11 @@ def marketing_link_form(request):
         "known_contents": known_contents,
         "known_terms": known_terms,
     })
+
+
+def marketing_bot_link_metadata(request, link_id):
+    link = get_object_or_404(MarketingLink, id=link_id, link_type=MarketingLink.LINK_TYPE_BOT)
+    return JsonResponse(bot_link_metadata(link))
 
 
 @csrf_exempt

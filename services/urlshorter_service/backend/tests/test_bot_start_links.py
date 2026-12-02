@@ -87,7 +87,7 @@ class BotStartLinksTests(unittest.TestCase):
                 for _ in range(2):
                     response = self.client.get(f"/go?source={source}", follow_redirects=False)
                     self.assertEqual(response.status_code, 302)
-                    self.assertEqual(response.headers["location"], f"{BOT_BASE_URL}?start=start")
+                    self.assertEqual(response.headers["location"], f"{BOT_BASE_URL}?start=start_vk_social_legacy")
                 self.assertEqual(
                     self.db.query(MarketingClick).filter_by(link_id=link.id).count(), 1,
                 )
@@ -97,10 +97,62 @@ class BotStartLinksTests(unittest.TestCase):
         response = self.client.post("/api/marketing/links", json=self.payload)
         source = response.json()["link"]["source"]
         redirect = self.client.get(f"/go?source={source}", follow_redirects=False)
-        self.assertEqual(redirect.headers["location"], f"{BOT_BASE_URL}?start=start")
+        self.assertEqual(redirect.headers["location"], f"{BOT_BASE_URL}?start=start_vk_social_campaign")
         stats = self.client.get("/api/marketing/stats")
         self.assertEqual(stats.status_code, 200, stats.text)
-        self.assertEqual(stats.json()["rows"], [{"group_value": f"{BOT_BASE_URL}?start=start", "clicks": 1}])
+        self.assertEqual(stats.json()["rows"], [{"group_value": f"{BOT_BASE_URL}?start=start_vk_social_campaign", "clicks": 1}])
+
+    def test_source_medium_campaign_and_optional_tags_are_forwarded(self):
+        self.source.code = "tiktok-old"
+        self.medium.code = "organic"
+        self.db.commit()
+        for content, term, suffix in (("", "", ""), ("", "keyword", "__keyword"), ("clip", "keyword", "_clip_keyword")):
+            with self.subTest(content=content, term=term):
+                response = self.client.post("/api/marketing/links", json={
+                    **self.payload, "utm_campaign": "moderation", "utm_content": content, "utm_term": term,
+                })
+                source = response.json()["link"]["source"]
+                redirect = self.client.get(f"/go?source={source}", follow_redirects=False)
+                self.assertEqual(
+                    redirect.headers["location"],
+                    f"{BOT_BASE_URL}?start=start_tiktok-old_organic_moderation{suffix}",
+                )
+
+    def test_long_tags_use_resolvable_reference_without_recording_extra_click(self):
+        self.source.code = "a" * 100
+        self.db.commit()
+        response = self.client.post("/api/marketing/links", json={
+            **self.payload, "utm_campaign": "b" * 100, "utm_content": "clip", "utm_term": "keyword",
+        })
+        link = response.json()["link"]
+        redirect = self.client.get(f"/go?source={link['source']}", follow_redirects=False)
+        self.assertEqual(redirect.headers["location"], f"{BOT_BASE_URL}?start=startref_{link['id']}")
+        metadata = self.client.get(f"/go/bot-metadata/{link['id']}")
+        self.assertEqual(metadata.status_code, 200, metadata.text)
+        self.assertEqual(metadata.json(), {
+            "utm_source": "a" * 100, "utm_medium": "social", "utm_campaign": "b" * 100,
+            "utm_content": "clip", "utm_term": "keyword",
+        })
+        self.assertEqual(self.db.query(MarketingClick).count(), 1)
+        self.assertEqual(self.client.get("/go/bot-metadata/99999").status_code, 404)
+
+    def test_payload_boundary_and_imported_underscore_values(self):
+        prefix = "start_vk_social_"
+        for campaign_length in (64 - len(prefix), 65 - len(prefix)):
+            response = self.client.post("/api/marketing/links", json={
+                **self.payload, "utm_campaign": "a" * campaign_length,
+            })
+            link = response.json()["link"]
+            redirect = self.client.get(f"/go?source={link['source']}", follow_redirects=False)
+            payload = redirect.headers["location"].split("?start=")[1]
+            self.assertLessEqual(len(payload), 64)
+            self.assertEqual(payload.startswith("startref_"), campaign_length == 65 - len(prefix))
+        self.source.code = "legacy_source"
+        self.db.commit()
+        link = self.legacy_link("imported", self.block.id)
+        redirect = self.client.get("/go?source=imported", follow_redirects=False)
+        self.assertEqual(redirect.headers["location"], f"{BOT_BASE_URL}?start=startref_{link.id}")
+        self.assertEqual(self.client.get(f"/go/bot-metadata/{link.id}").json()["utm_source"], "legacy_source")
 
     def test_site_and_other_links_keep_their_utm_parameters(self):
         for kind in ("site", "other"):

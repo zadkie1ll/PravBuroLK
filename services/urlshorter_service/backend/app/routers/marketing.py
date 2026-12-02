@@ -14,6 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..bot_links import bot_link_metadata, bot_start_parameter
 from ..auth import require_staff
 from ..config import settings
 from ..db import get_db
@@ -67,7 +68,7 @@ def _generate_unique_source(db: Session) -> str:
 
 def _build_destination_with_utm(link: MarketingLink) -> str:
     if link.link_type == "bot":
-        return f"{BOT_BASE_URL}?start=start"
+        return f"{BOT_BASE_URL}?start={bot_start_parameter(link)}"
 
     params = {}
     if link.link_type == "site":
@@ -476,6 +477,14 @@ def export_stats_csv(
 
 
 CLICK_DEDUP_WINDOW = timedelta(seconds=3)
+
+
+@redirect_router.get("/go/bot-metadata/{link_id}")
+def get_bot_link_metadata(link_id: int, db: Session = Depends(get_db)):
+    link = db.query(MarketingLink).filter(MarketingLink.id == link_id, MarketingLink.link_type == "bot").first()
+    if not link:
+        raise HTTPException(status_code=404, detail="Ссылка на бота не найдена")
+    return bot_link_metadata(link)
 
 
 @redirect_router.get("/go")
