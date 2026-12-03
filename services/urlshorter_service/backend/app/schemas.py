@@ -50,9 +50,17 @@ class DictionaryItem(BaseModel):
     is_active: bool
 
 
+class BotBlockItem(BaseModel):
+    id: int
+    key: str
+    title: str
+    is_active: bool
+
+
 class DictionariesResponse(BaseModel):
     utm_sources: list[DictionaryItem]
     utm_mediums: list[DictionaryItem]
+    bot_blocks: list[BotBlockItem]
 
 
 class AddDictionaryValuePayload(BaseModel):
@@ -63,6 +71,7 @@ class CreateMarketingLinkPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     link_type: str
+    bot_block_id: int | None = None
     destination: str | None = None
     utm_source_id: int
     utm_medium_id: int

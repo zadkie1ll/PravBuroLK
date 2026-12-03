@@ -1,4 +1,7 @@
+import importlib.util
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -66,7 +69,7 @@ class BotStartLinksTests(unittest.TestCase):
                 response = self.client.post(
                     "/api/marketing/links", json={**self.payload, key: self.block.id},
                 )
-                self.assertEqual(response.status_code, 422, response.text)
+                self.assertEqual(response.status_code, 400 if key == "bot_block_id" else 422, response.text)
         self.assertEqual(self.db.query(MarketingLink).count(), 0)
 
     def test_block_management_endpoints_are_removed(self):
@@ -78,7 +81,62 @@ class BotStartLinksTests(unittest.TestCase):
             self.client.patch(f"/api/marketing/dictionaries/bot-blocks/{self.block.id}/toggle").status_code,
             404,
         )
-        self.assertNotIn("bot_blocks", self.client.get("/api/marketing/dictionaries").json())
+        self.assertEqual(self.client.get("/api/marketing/dictionaries").json()["bot_blocks"], [])
+
+
+    def test_dictionary_migration_restores_six_entries_and_preserves_existing_ids(self):
+        existing = BotBlock(key="consultation", title="Old consultation", is_active=False)
+        self.db.add(existing)
+        self.db.commit()
+        existing_id = existing.id
+        migration_path = Path(__file__).parents[1] / "alembic/versions/0005_new_bot_entry_blocks.py"
+        spec = importlib.util.spec_from_file_location("bot_entries_migration", migration_path)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        with patch("alembic.op.get_bind", return_value=self.db.connection()):
+            migration.upgrade()
+        self.db.commit()
+        self.db.expire_all()
+        response = self.client.get("/api/marketing/dictionaries")
+        self.assertEqual(len(response.json()["bot_blocks"]), 6)
+        self.assertEqual(self.db.get(BotBlock, existing_id).key, "consultation")
+        self.assertTrue(self.db.get(BotBlock, existing_id).is_active)
+
+    def test_select_each_new_bot_destination_and_keep_utm(self):
+        for key in ("consultation", "referral", "bailiffspack", "collectorspack", "mfcpack", "lawyerchecklist"):
+            with self.subTest(key=key):
+                block = BotBlock(key=key, title=key, is_active=True)
+                self.db.add(block)
+                self.db.commit()
+                payload = {
+                    **self.payload, "bot_block_id": block.id,
+                    "utm_content": "creative", "utm_term": "keyword",
+                }
+                response = self.client.post("/api/marketing/links", json=payload)
+                self.assertEqual(response.status_code, 200, response.text)
+                link = response.json()["link"]
+                self.assertEqual(link["bot_block"], key)
+                redirect = self.client.get(f"/go?source={link['source']}", follow_redirects=False)
+                self.assertEqual(redirect.headers["location"], f"{BOT_BASE_URL}?start=blockref_{link['id']}")
+                metadata = self.client.get(f"/go/bot-metadata/{link['id']}").json()
+                self.assertEqual(metadata["bot_block"], key)
+                self.assertEqual(metadata["utm_source"], "vk")
+                self.assertEqual(metadata["utm_medium"], "social")
+                self.assertEqual(metadata["utm_campaign"], "campaign")
+                self.assertEqual(metadata["utm_content"], "creative")
+                self.assertEqual(metadata["utm_term"], "keyword")
+                repeated = self.client.post("/api/marketing/links", json=payload)
+                self.assertTrue(repeated.json()["is_existing"])
+                self.assertEqual(repeated.json()["link"]["id"], link["id"])
+        dictionary = self.client.get("/api/marketing/dictionaries").json()["bot_blocks"]
+        self.assertEqual(len(dictionary), 6)
+
+    def test_site_link_rejects_bot_destination(self):
+        response = self.client.post("/api/marketing/links", json={
+            **self.payload, "link_type": "site", "destination": "https://example.com",
+            "bot_block_id": self.block.id,
+        })
+        self.assertEqual(response.status_code, 400, response.text)
 
     def test_old_disabled_block_and_blockless_links_start_normally(self):
         for source, block_id in (("legacy", self.block.id), ("blockless", None)):

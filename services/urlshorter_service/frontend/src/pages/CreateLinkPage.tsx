@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import {
+  BotBlockItem,
   CreateMarketingLinkResponse,
   DictionaryItem,
   KnownValuesResponse,
@@ -12,6 +13,8 @@ const labelClass = "block text-sm font-medium text-gray-700";
 const hintClass = "mt-1 text-xs text-gray-500";
 
 export function CreateLinkPage() {
+  const [botBlocks, setBotBlocks] = useState<BotBlockItem[]>([]);
+  const [botBlockId, setBotBlockId] = useState<number | "">("");
   const [utmSources, setUtmSources] = useState<DictionaryItem[]>([]);
   const [utmMediums, setUtmMediums] = useState<DictionaryItem[]>([]);
   const [known, setKnown] = useState<KnownValuesResponse>({ campaigns: [], contents: [], terms: [] });
@@ -30,6 +33,7 @@ export function CreateLinkPage() {
 
   useEffect(() => {
     marketingApi.dictionaries().then((d) => {
+      setBotBlocks(d.bot_blocks);
       setUtmSources(d.utm_sources);
       setUtmMediums(d.utm_mediums);
       if (d.utm_sources[0]) setUtmSourceId(d.utm_sources[0].id);
@@ -46,6 +50,7 @@ export function CreateLinkPage() {
     try {
       const response = await marketingApi.createLink({
         link_type: linkType,
+        bot_block_id: linkType === "bot" && botBlockId !== "" ? botBlockId : undefined,
         destination: linkType === "bot" ? undefined : destination,
         utm_source_id: Number(utmSourceId),
         utm_medium_id: Number(utmMediumId),
@@ -97,6 +102,23 @@ export function CreateLinkPage() {
               <option value="other">Прочие площадки</option>
             </select>
           </div>
+
+          {linkType === "bot" && (
+            <div>
+              <label className={labelClass} htmlFor="botBlock">Раздел бота</label>
+              <select
+                id="botBlock"
+                className={inputClass}
+                value={botBlockId}
+                onChange={(e) => setBotBlockId(e.target.value ? Number(e.target.value) : "")}
+              >
+                <option value="">Основная воронка</option>
+                {botBlocks.map((block) => (
+                  <option key={block.id} value={block.id}>{block.title}</option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {linkType !== "bot" && (
             <div>

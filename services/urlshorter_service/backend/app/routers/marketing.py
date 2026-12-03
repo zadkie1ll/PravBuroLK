@@ -14,7 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..bot_links import bot_link_metadata, bot_start_parameter
+from ..bot_links import BOT_BASE_URL, BOT_BLOCK_TITLES, bot_link_metadata, bot_start_parameter
 from ..auth import require_staff
 from ..config import settings
 from ..db import get_db
@@ -24,6 +24,7 @@ from ..schemas import (
     CreateMarketingLinkPayload,
     CreateMarketingLinkResponse,
     DictionariesResponse,
+    BotBlockItem,
     DictionaryItem,
     KnownValuesResponse,
     MarketingLinkListItem,
@@ -37,7 +38,6 @@ from ..schemas import (
 router = APIRouter(prefix="/api/marketing", tags=["marketing"], dependencies=[Depends(require_staff)])
 redirect_router = APIRouter(tags=["marketing-redirect"])
 
-BOT_BASE_URL = "https://t.me/pravburohelpBot"
 SOURCE_ALPHABET = string.ascii_lowercase + string.digits
 UTM_FREE_TEXT_RE = re.compile(r"^[a-z0-9-]+$")
 
@@ -113,7 +113,15 @@ def get_dictionaries(all_values: bool = False, db: Session = Depends(get_db)):
         src_q = src_q.filter(UtmSource.is_active.is_(True))
         med_q = med_q.filter(UtmMedium.is_active.is_(True))
 
+    blocks = db.query(BotBlock).filter(
+        BotBlock.key.in_(BOT_BLOCK_TITLES), BotBlock.is_active.is_(True)
+    ).all()
+    blocks.sort(key=lambda block: list(BOT_BLOCK_TITLES).index(block.key))
     return DictionariesResponse(
+        bot_blocks=[
+            BotBlockItem(id=block.id, key=block.key, title=BOT_BLOCK_TITLES[block.key], is_active=block.is_active)
+            for block in blocks
+        ],
         utm_sources=[DictionaryItem(id=s.id, code=s.code, is_active=s.is_active) for s in src_q.order_by(UtmSource.code)],
         utm_mediums=[DictionaryItem(id=m.id, code=m.code, is_active=m.is_active) for m in med_q.order_by(UtmMedium.code)],
     )
@@ -270,9 +278,22 @@ def create_link(payload: CreateMarketingLinkPayload, db: Session = Depends(get_d
     for field, value in (("utm_campaign", utm_campaign), ("utm_content", utm_content), ("utm_term", utm_term)):
         _validate_free_text(value, field)
 
+    bot_block = None
+    if payload.bot_block_id is not None:
+        if payload.link_type != "bot":
+            raise HTTPException(status_code=400, detail="Блок можно выбрать только для Telegram-бота.")
+        bot_block = db.query(BotBlock).filter(
+            BotBlock.id == payload.bot_block_id,
+            BotBlock.key.in_(BOT_BLOCK_TITLES),
+            BotBlock.is_active.is_(True),
+        ).first()
+        if bot_block is None:
+            raise HTTPException(status_code=400, detail="Выберите действующий блок нового бота.")
+    bot_block_id = bot_block.id if bot_block else None
+
     destination = (payload.destination or "").strip()
     if payload.link_type == "bot":
-        destination = BOT_BASE_URL
+        destination = f"{BOT_BASE_URL}?start={bot_block.key}" if bot_block else BOT_BASE_URL
     elif not destination:
         raise HTTPException(status_code=400, detail="Укажите целевую ссылку.")
 
@@ -286,7 +307,7 @@ def create_link(payload: CreateMarketingLinkPayload, db: Session = Depends(get_d
             MarketingLink.utm_campaign == utm_campaign,
             MarketingLink.utm_content == utm_content,
             MarketingLink.utm_term == utm_term,
-            MarketingLink.bot_block_id.is_(None),
+            MarketingLink.bot_block_id == bot_block_id,
         )
         .first()
     )
@@ -297,6 +318,7 @@ def create_link(payload: CreateMarketingLinkPayload, db: Session = Depends(get_d
         source=_generate_unique_source(db),
         link_type=payload.link_type,
         destination=destination,
+        bot_block_id=bot_block_id,
         utm_source_id=utm_source.id,
         utm_medium_id=utm_medium.id,
         utm_campaign=utm_campaign,
@@ -318,7 +340,7 @@ def create_link(payload: CreateMarketingLinkPayload, db: Session = Depends(get_d
                 MarketingLink.utm_campaign == utm_campaign,
                 MarketingLink.utm_content == utm_content,
                 MarketingLink.utm_term == utm_term,
-                MarketingLink.bot_block_id.is_(None),
+                MarketingLink.bot_block_id == bot_block_id,
             )
             .first()
         )

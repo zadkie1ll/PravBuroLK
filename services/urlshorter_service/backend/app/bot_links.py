@@ -1,7 +1,26 @@
 import re
 
+BOT_BASE_URL = "https://t.me/pravburohelpBot"
+BOT_BLOCK_TITLES = {
+    "consultation": "Консультация",
+    "referral": "Реферальная программа",
+    "bailiffspack": "Набор против приставов",
+    "collectorspack": "Набор против коллекторов",
+    "mfcpack": "МФЦ",
+    "lawyerchecklist": "Вопросы юристу",
+}
+
+
+def selected_bot_block(link) -> str | None:
+    block = link.bot_block
+    if block and block.key in BOT_BLOCK_TITLES and link.destination == f"{BOT_BASE_URL}?start={block.key}":
+        return block.key
+    return None
+
 
 def bot_start_parameter(link) -> str:
+    if selected_bot_block(link):
+        return f"blockref_{link.id}"
     values = [
         link.utm_source.code,
         link.utm_medium.code,
@@ -17,10 +36,13 @@ def bot_start_parameter(link) -> str:
 
 
 def bot_link_metadata(link) -> dict[str, str]:
-    return {
+    metadata = {
         "utm_source": link.utm_source.code,
         "utm_medium": link.utm_medium.code,
         "utm_campaign": link.utm_campaign,
         "utm_content": link.utm_content or "",
         "utm_term": link.utm_term or "",
     }
+    if block := selected_bot_block(link):
+        metadata["bot_block"] = block
+    return metadata

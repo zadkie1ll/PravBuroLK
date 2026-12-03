@@ -53,9 +53,17 @@ export interface DictionaryItem {
   is_active: boolean;
 }
 
+export interface BotBlockItem {
+  id: number;
+  key: string;
+  title: string;
+  is_active: boolean;
+}
+
 export interface DictionariesResponse {
   utm_sources: DictionaryItem[];
   utm_mediums: DictionaryItem[];
+  bot_blocks: BotBlockItem[];
 }
 
 export interface MarketingLinkOut {
@@ -78,6 +86,7 @@ export interface CreateMarketingLinkResponse {
 }
 
 export interface CreateMarketingLinkPayload {
+  bot_block_id?: number;
   link_type: "site" | "bot" | "other";
   destination?: string;
   utm_source_id: number;
