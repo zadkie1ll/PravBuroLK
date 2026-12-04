@@ -102,8 +102,22 @@ class BotStartLinksTests(unittest.TestCase):
         self.assertEqual(self.db.get(BotBlock, existing_id).key, "consultation")
         self.assertTrue(self.db.get(BotBlock, existing_id).is_active)
 
+    def test_microloans_migration_adds_one_active_destination_idempotently(self):
+        migration_path = Path(__file__).parents[1] / "alembic/versions/0006_microloans_bot_entry.py"
+        spec = importlib.util.spec_from_file_location("microloans_migration", migration_path)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        with patch("alembic.op.get_bind", return_value=self.db.connection()):
+            migration.upgrade()
+            migration.upgrade()
+        self.db.commit()
+        dictionary = self.client.get("/api/marketing/dictionaries").json()["bot_blocks"]
+        self.assertEqual(len(dictionary), 1)
+        self.assertEqual(dictionary[0]["key"], "microloans")
+        self.assertEqual(dictionary[0]["title"], "Защита от микрозаймов")
+
     def test_select_each_new_bot_destination_and_keep_utm(self):
-        for key in ("consultation", "referral", "bailiffspack", "collectorspack", "mfcpack", "lawyerchecklist"):
+        for key in ("consultation", "referral", "bailiffspack", "collectorspack", "mfcpack", "lawyerchecklist", "microloans"):
             with self.subTest(key=key):
                 block = BotBlock(key=key, title=key, is_active=True)
                 self.db.add(block)
@@ -129,7 +143,7 @@ class BotStartLinksTests(unittest.TestCase):
                 self.assertTrue(repeated.json()["is_existing"])
                 self.assertEqual(repeated.json()["link"]["id"], link["id"])
         dictionary = self.client.get("/api/marketing/dictionaries").json()["bot_blocks"]
-        self.assertEqual(len(dictionary), 6)
+        self.assertEqual(len(dictionary), 7)
 
     def test_site_link_rejects_bot_destination(self):
         response = self.client.post("/api/marketing/links", json={

@@ -8,6 +8,7 @@ BOT_BLOCK_TITLES = {
     "collectorspack": "Набор против коллекторов",
     "mfcpack": "МФЦ",
     "lawyerchecklist": "Вопросы юристу",
+    "microloans": "Защита от микрозаймов",
 }
 
 
