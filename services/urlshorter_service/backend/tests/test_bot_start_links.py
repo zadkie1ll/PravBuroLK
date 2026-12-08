@@ -131,7 +131,8 @@ class BotStartLinksTests(unittest.TestCase):
                 link = response.json()["link"]
                 self.assertEqual(link["bot_block"], key)
                 redirect = self.client.get(f"/go?source={link['source']}", follow_redirects=False)
-                self.assertEqual(redirect.headers["location"], f"{BOT_BASE_URL}?start=blockref_{link['id']}")
+                self.assertEqual(redirect.headers["location"], f"{BOT_BASE_URL}?start={key}_vk_social_campaign_creative_keyword")
+                self.assertEqual(link["redirect_url"], redirect.headers["location"])
                 metadata = self.client.get(f"/go/bot-metadata/{link['id']}").json()
                 self.assertEqual(metadata["bot_block"], key)
                 self.assertEqual(metadata["utm_source"], "vk")
@@ -144,6 +145,44 @@ class BotStartLinksTests(unittest.TestCase):
                 self.assertEqual(repeated.json()["link"]["id"], link["id"])
         dictionary = self.client.get("/api/marketing/dictionaries").json()["bot_blocks"]
         self.assertEqual(len(dictionary), 7)
+
+    def test_selected_destination_rejects_tags_exceeding_telegram_limit(self):
+        block = BotBlock(key="collectorspack", title="Коллекторы", is_active=True)
+        self.db.add(block)
+        self.db.commit()
+        payload = {**self.payload, "bot_block_id": block.id, "utm_campaign": "c" * 50}
+        response = self.client.post("/api/marketing/links", json=payload)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("64", response.json()["detail"])
+        self.assertEqual(self.db.query(MarketingLink).count(), 0)
+
+    def test_selected_destination_accepts_exactly_64_characters(self):
+        block = BotBlock(key="collectorspack", title="Коллекторы", is_active=True)
+        self.db.add(block)
+        self.db.commit()
+        prefix = "collectorspack_vk_social_"
+        campaign = "c" * (64 - len(prefix))
+        payload = {**self.payload, "bot_block_id": block.id, "utm_campaign": campaign}
+        response = self.client.post("/api/marketing/links", json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["link"]["redirect_url"], f"{BOT_BASE_URL}?start={prefix}{campaign}")
+        response = self.client.post("/api/marketing/links", json={**payload, "utm_campaign": campaign + "c"})
+        self.assertEqual(response.status_code, 400)
+
+    def test_existing_selected_destination_gets_readable_tags_without_database_changes(self):
+        block = BotBlock(key="collectorspack", title="Коллекторы", is_active=True)
+        self.db.add(block)
+        self.db.commit()
+        link = self.legacy_link("gl5rcbw", block.id)
+        link.destination = f"{BOT_BASE_URL}?start=collectorspack"
+        link.utm_campaign = "anticollektor"
+        self.db.commit()
+        redirect = self.client.get("/go?source=gl5rcbw", follow_redirects=False)
+        self.assertEqual(redirect.headers["location"], f"{BOT_BASE_URL}?start=collectorspack_vk_social_anticollektor")
+        link.utm_campaign = "c" * 50
+        self.db.commit()
+        redirect = self.client.get("/go?source=gl5rcbw", follow_redirects=False)
+        self.assertEqual(redirect.headers["location"], f"{BOT_BASE_URL}?start=blockref_{link.id}")
 
     def test_site_link_rejects_bot_destination(self):
         response = self.client.post("/api/marketing/links", json={

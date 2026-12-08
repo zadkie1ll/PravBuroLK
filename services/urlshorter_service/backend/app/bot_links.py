@@ -19,9 +19,8 @@ def selected_bot_block(link) -> str | None:
     return None
 
 
-def bot_start_parameter(link) -> str:
-    if selected_bot_block(link):
-        return f"blockref_{link.id}"
+def bot_start_parameter(link, *, require_readable: bool = False) -> str:
+    block = selected_bot_block(link)
     values = [
         link.utm_source.code,
         link.utm_medium.code,
@@ -29,11 +28,14 @@ def bot_start_parameter(link) -> str:
         link.utm_content or "",
         link.utm_term or "",
     ]
-    payload = "_".join(["start", *values]).rstrip("_")
+    payload = "_".join([block or "start", *values]).rstrip("_")
     # Telegram accepts at most 64 base64url characters in a start parameter.
     if len(payload) <= 64 and all(re.fullmatch(r"[A-Za-z0-9-]*", value) for value in values):
         return payload
-    return f"startref_{link.id}"
+    if require_readable:
+        raise ValueError("Метка Telegram должна содержать не более 64 символов: сократите UTM-метки. Допустимы латиница, цифры и дефис.")
+    # Keep historical links usable even when their full tags cannot fit Telegram.
+    return f"{'blockref' if block else 'startref'}_{link.id}"
 
 
 def bot_link_metadata(link) -> dict[str, str]:

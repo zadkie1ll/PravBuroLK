@@ -95,6 +95,7 @@ def _link_out(link: MarketingLink) -> MarketingLinkOut:
         source=link.source,
         link_type=link.link_type,
         destination=link.destination,
+        redirect_url=_build_destination_with_utm(link),
         utm_source=link.utm_source.code,
         utm_medium=link.utm_medium.code,
         utm_campaign=link.utm_campaign,
@@ -318,13 +319,18 @@ def create_link(payload: CreateMarketingLinkPayload, db: Session = Depends(get_d
         source=_generate_unique_source(db),
         link_type=payload.link_type,
         destination=destination,
-        bot_block_id=bot_block_id,
-        utm_source_id=utm_source.id,
-        utm_medium_id=utm_medium.id,
+        bot_block=bot_block,
+        utm_source=utm_source,
+        utm_medium=utm_medium,
         utm_campaign=utm_campaign,
         utm_content=utm_content,
         utm_term=utm_term,
     )
+    if bot_block:
+        try:
+            bot_start_parameter(link, require_readable=True)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     db.add(link)
     try:
         db.commit()

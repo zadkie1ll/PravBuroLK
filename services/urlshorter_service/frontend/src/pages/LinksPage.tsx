@@ -194,7 +194,7 @@ export function LinksPage() {
               {items.map((item) => (
                 <tr key={item.id} className="border-b border-gray-100 align-top">
                   <td className="max-w-xs break-all py-2 pr-4 font-mono text-xs">{item.public_link}</td>
-                  <td className="max-w-xs break-all py-2 pr-4 text-gray-600">{item.destination}</td>
+                  <td className="max-w-xs break-all py-2 pr-4 text-gray-600">{item.redirect_url || item.destination}</td>
                   <td className="py-2 pr-4">{item.utm_campaign}</td>
                   <td className="py-2 pr-4">{item.clicks}</td>
                   <td className="whitespace-nowrap py-2 pr-4 text-gray-500">

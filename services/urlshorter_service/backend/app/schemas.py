@@ -85,6 +85,7 @@ class MarketingLinkOut(BaseModel):
     source: str
     link_type: str
     destination: str
+    redirect_url: str
     utm_source: str
     utm_medium: str
     utm_campaign: str
