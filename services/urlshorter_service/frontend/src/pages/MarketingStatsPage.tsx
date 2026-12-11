@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { DictionaryItem, MarketingStatsFilters, MarketingStatsResponse, marketingApi } from "../api/client";
 
+const CONVERSION_HELP_KEY = "marketing-stats:hide-conversion-help";
+
 const GROUP_OPTIONS: { value: string; label: string }[] = [
   { value: "full_link", label: "Полная ссылка (с крео)" },
   { value: "utm_source", label: "utm_source" },
@@ -32,6 +34,14 @@ export function MarketingStatsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [helpHidden, setHelpHidden] = useState(() => localStorage.getItem(CONVERSION_HELP_KEY) === "1");
+
+  function toggleConversionHelp() {
+    const hidden = !helpHidden;
+    if (hidden) localStorage.setItem(CONVERSION_HELP_KEY, "1");
+    else localStorage.removeItem(CONVERSION_HELP_KEY);
+    setHelpHidden(hidden);
+  }
 
   useEffect(() => {
     marketingApi.dictionaries().then((d) => {
@@ -148,20 +158,35 @@ export function MarketingStatsPage() {
       </div>
 
       {error && <div role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-800">{error}</div>}
-      {data && <div className="space-y-2 rounded-lg bg-blue-50 p-4 text-sm text-gray-700">
-        <p>Конверсия = клики, после которых запустили бота, ÷ отслеживаемые клики. Окно — {data.conversion.window_days} дней после перехода. Повторные старты одного клика не увеличивают процент.</p>
-        <p>«Новые» — впервые появились в базе бота; «вернувшиеся» — уже были в базе. Один человек в разных строках может учитываться несколько раз; итог считает людей без повторов.</p>
-        <p>Даты — по Москве. Старые переходы без связи со стартом не входят в расчёт. Для недавних кликов процент ещё может вырасти.</p>
-        {data.conversion.tracking_since && <p>Учёт стартов с {new Date(data.conversion.tracking_since).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })} (МСК).</p>}
-        {data.conversion.status !== "ok" && <p role="status" className="font-semibold text-amber-800">{
-          data.conversion.status === "not_configured" ? "Доставка стартов ещё не настроена. Процент недоступен." :
-          data.conversion.status === "waiting" ? "Ожидаем первое подключение бота. Процент недоступен." :
-          data.conversion.status === "syncing" ? `Догружаем старты: в очереди ${data.conversion.pending_events}. Процент появится после синхронизации.` :
-          "Нет свежей связи с ботом. Показатели стартов и процент временно недоступны."
-        }</p>}
-        {data.conversion.unlinked_starts_all_sources != null && <p>Старты без связанного клика (все источники с начала учёта): {data.conversion.unlinked_starts_all_sources}. Они сохранены, но в процент не входят.</p>}
-        <p>Для измерения используйте короткую ссылку prav-buro.ru/go?source=… . Прямая ссылка t.me не проходит через счётчик кликов.</p>
-      </div>}
+      {data && (
+        <div className={helpHidden ? "flex justify-end" : "rounded-lg bg-blue-50 p-4 text-sm text-gray-700"}>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              aria-expanded={!helpHidden}
+              aria-controls="conversion-help"
+              onClick={toggleConversionHelp}
+              className="rounded px-2 py-1 text-sm font-medium text-gray-600 hover:bg-gray-100"
+            >
+              {helpHidden ? "О конверсии" : "Скрыть подсказку"}
+            </button>
+          </div>
+          <div id="conversion-help" hidden={helpHidden} className="space-y-2">
+            <p>Конверсия = клики, после которых запустили бота, ÷ отслеживаемые клики. Окно — {data.conversion.window_days} дней после перехода. Повторные старты одного клика не увеличивают процент.</p>
+            <p>«Новые» — впервые появились в базе бота; «вернувшиеся» — уже были в базе. Один человек в разных строках может учитываться несколько раз; итог считает людей без повторов.</p>
+            <p>Даты — по Москве. Старые переходы без связи со стартом не входят в расчёт. Для недавних кликов процент ещё может вырасти.</p>
+            {data.conversion.tracking_since && <p>Учёт стартов с {new Date(data.conversion.tracking_since).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })} (МСК).</p>}
+            {data.conversion.status !== "ok" && <p role="status" className="font-semibold text-amber-800">{
+              data.conversion.status === "not_configured" ? "Доставка стартов ещё не настроена. Процент недоступен." :
+              data.conversion.status === "waiting" ? "Ожидаем первое подключение бота. Процент недоступен." :
+              data.conversion.status === "syncing" ? `Догружаем старты: в очереди ${data.conversion.pending_events}. Процент появится после синхронизации.` :
+              "Нет свежей связи с ботом. Показатели стартов и процент временно недоступны."
+            }</p>}
+            {data.conversion.unlinked_starts_all_sources != null && <p>Старты без связанного клика (все источники с начала учёта): {data.conversion.unlinked_starts_all_sources}. Они сохранены, но в процент не входят.</p>}
+            <p>Для измерения используйте короткую ссылку prav-buro.ru/go?source=… . Прямая ссылка t.me не проходит через счётчик кликов.</p>
+          </div>
+        </div>
+      )}
       <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
         <table className="w-full text-sm">
           <thead>
