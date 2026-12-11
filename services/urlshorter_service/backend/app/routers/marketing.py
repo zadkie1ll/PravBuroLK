@@ -5,18 +5,20 @@ import io
 import re
 import secrets
 import string
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse, StreamingResponse
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..bot_links import BOT_BASE_URL, BOT_BLOCK_TITLES, bot_link_metadata, bot_start_parameter
 from ..auth import require_staff
 from ..config import settings
+from ..conversion import conversion_metrics, coverage
 from ..db import get_db
 from ..models import BOT_PREVIEW_USER_AGENTS, BotBlock, MarketingClick, MarketingLink, UtmMedium, UtmSource
 from ..schemas import (
@@ -30,6 +32,7 @@ from ..schemas import (
     MarketingLinkListItem,
     MarketingLinkOut,
     MarketingLinksResponse,
+    ConversionMetrics,
     MarketingStatsResponse,
     MarketingStatsRow,
     MutationResponse,
@@ -379,14 +382,16 @@ def _build_stats_query(
         .outerjoin(BotBlock, MarketingLink.bot_block_id == BotBlock.id)
         .filter(MarketingClick.is_bot_preview.is_(False))
     )
-    if click_from:
-        q = q.filter(func.date(MarketingClick.clicked_at) >= click_from)
-    if click_to:
-        q = q.filter(func.date(MarketingClick.clicked_at) <= click_to)
-    if created_from:
-        q = q.filter(func.date(MarketingLink.created_at) >= created_from)
-    if created_to:
-        q = q.filter(func.date(MarketingLink.created_at) <= created_to)
+    for lower, upper in ((click_from, click_to), (created_from, created_to)):
+        if lower and upper and lower > upper:
+            raise HTTPException(400, "Дата начала позже даты окончания")
+    moscow = ZoneInfo("Europe/Moscow")
+    for column, lower, upper in ((MarketingClick.clicked_at, click_from, click_to),
+                                 (MarketingLink.created_at, created_from, created_to)):
+        if lower:
+            q = q.filter(column >= datetime.combine(lower, time.min, moscow).astimezone(timezone.utc))
+        if upper:
+            q = q.filter(column < datetime.combine(upper + timedelta(days=1), time.min, moscow).astimezone(timezone.utc))
     if utm_source:
         q = q.filter(UtmSource.code == utm_source)
     if utm_medium:
@@ -404,27 +409,20 @@ def _build_stats_query(
     return q
 
 
-def _grouped_rows(db: Session, q, group_by: str) -> list[MarketingStatsRow]:
+def _grouped_rows(db: Session, q, group_by: str):
     if group_by == "full_link":
-        sub = q.with_entities(MarketingClick.link_id, func.count(MarketingClick.id).label("clicks")).group_by(
-            MarketingClick.link_id
-        )
-        counts = {row.link_id: row.clicks for row in sub.all()}
-        if not counts:
-            return []
-        links = db.query(MarketingLink).filter(MarketingLink.id.in_(counts.keys())).all()
-        rows = [
-            MarketingStatsRow(group_value=_build_destination_with_utm(link), clicks=counts[link.id])
-            for link in links
-        ]
-        return sorted(rows, key=lambda r: -r.clicks)
-
-    field = GROUP_BY_FIELDS[group_by]
-    sub = q.with_entities(field.label("group_value"), func.count(MarketingClick.id).label("clicks")).group_by(field)
-    rows = [
-        MarketingStatsRow(group_value=(row.group_value or "—"), clicks=row.clicks) for row in sub.all()
-    ]
-    return sorted(rows, key=lambda r: -r.clicks)
+        ids = q.with_entities(MarketingClick.link_id).distinct().all()
+        links = db.query(MarketingLink).filter(MarketingLink.id.in_([r[0] for r in ids])).all() if ids else []
+        mapping = {link.id: _build_destination_with_utm(link) for link in links}
+        field = case(mapping, value=MarketingClick.link_id, else_="—") if mapping else MarketingLink.destination
+    else:
+        field = GROUP_BY_FIELDS[group_by]
+    counts = q.with_entities(field, func.count(MarketingClick.id)).group_by(field).all()
+    metrics, totals, info = conversion_metrics(db, q, field)
+    rows = [MarketingStatsRow(group_value=value or "—", clicks=count,
+                **metrics.get(value or "—", ConversionMetrics()).model_dump()) for value, count in counts]
+    rows.sort(key=lambda row: (-row.clicks, row.group_value))
+    return rows, totals, info
 
 
 @router.get("/stats", response_model=MarketingStatsResponse)
@@ -452,7 +450,7 @@ def marketing_stats(
         db, click_from, click_to, created_from, created_to,
         utm_source, utm_medium, utm_campaign, utm_content, utm_term, link_type, destination,
     )
-    rows = _grouped_rows(db, q, group_by)
+    rows, totals, info = _grouped_rows(db, q, group_by)
     total_clicks = sum(r.clicks for r in rows)
     total_rows = len(rows)
     total_pages = max(1, (total_rows + page_size - 1) // page_size)
@@ -461,7 +459,8 @@ def marketing_stats(
     page_rows = rows[start : start + page_size]
 
     return MarketingStatsResponse(
-        rows=page_rows, total_clicks=total_clicks, page=page, total_pages=total_pages, total_rows=total_rows
+        rows=page_rows, total_clicks=total_clicks, page=page, total_pages=total_pages, total_rows=total_rows,
+        totals=totals, conversion=info
     )
 
 
@@ -488,13 +487,13 @@ def export_stats_csv(
         db, click_from, click_to, created_from, created_to,
         utm_source, utm_medium, utm_campaign, utm_content, utm_term, link_type, destination,
     )
-    rows = _grouped_rows(db, q, group_by)
+    rows, totals, info = _grouped_rows(db, q, group_by)
 
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow([group_by, "clicks"])
+    writer.writerow([group_by, "clicks", "tracked_clicks", "converted_clicks", "starts", "unique_users", "new_users", "returning_users", "conversion_percent", "tracking_status"])
     for row in rows:
-        writer.writerow([row.group_value, row.clicks])
+        writer.writerow([row.group_value, row.clicks, row.tracked_clicks, row.converted_clicks, row.starts, row.unique_users, row.new_users, row.returning_users, row.conversion_percent, info["status"]])
     buffer.seek(0)
 
     return StreamingResponse(
@@ -520,7 +519,7 @@ def marketing_link_redirect(request: Request, source: str | None = None, db: Ses
     if not source:
         raise HTTPException(status_code=400, detail="source is required")
 
-    link = db.query(MarketingLink).filter(MarketingLink.source == source).first()
+    link = db.query(MarketingLink).filter(MarketingLink.source == source).with_for_update().first()
     if not link:
         raise HTTPException(status_code=404, detail="Ссылка не найдена")
 
@@ -528,8 +527,8 @@ def marketing_link_redirect(request: Request, source: str | None = None, db: Ses
     user_agent = request.headers.get("user-agent", "") or ""
     is_bot_preview = any(bot_ua.lower() in user_agent.lower() for bot_ua in BOT_PREVIEW_USER_AGENTS)
 
-    is_retry = (
-        db.query(MarketingClick.id)
+    previous_click = (
+        db.query(MarketingClick)
         .filter(
             MarketingClick.link_id == link.id,
             MarketingClick.ip_address == ip_address,
@@ -537,17 +536,23 @@ def marketing_link_redirect(request: Request, source: str | None = None, db: Ses
             MarketingClick.clicked_at >= datetime.now(timezone.utc) - CLICK_DEDUP_WINDOW,
         )
         .first()
-        is not None
     )
-    if not is_retry:
-        db.add(
-            MarketingClick(
-                link_id=link.id,
-                ip_address=ip_address,
-                user_agent=user_agent,
-                is_bot_preview=is_bot_preview,
-            )
+    click = previous_click
+    if click is None:
+        click = MarketingClick(
+            link_id=link.id,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            is_bot_preview=is_bot_preview,
+            tracking_token=(secrets.token_hex(16) if link.link_type == "bot"
+                            and coverage(db)["status"] in ("ok", "syncing") else None),
         )
+        db.add(click)
         db.commit()
 
-    return RedirectResponse(_build_destination_with_utm(link), status_code=302)
+    block_suffix = f"_{link.bot_block.key}" if link.bot_block and link.bot_block.key in BOT_BLOCK_TITLES else ""
+    destination = (f"{BOT_BASE_URL}?start=click_{click.tracking_token}{block_suffix}" if click.tracking_token
+                   else _build_destination_with_utm(link))
+    response = RedirectResponse(destination, status_code=302)
+    response.headers["Cache-Control"] = "no-store"
+    return response

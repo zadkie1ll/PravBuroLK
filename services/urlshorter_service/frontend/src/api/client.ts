@@ -97,7 +97,17 @@ export interface CreateMarketingLinkPayload {
   utm_term?: string;
 }
 
-export interface MarketingStatsRow {
+export interface ConversionMetrics {
+  tracked_clicks: number;
+  converted_clicks: number | null;
+  starts: number | null;
+  unique_users: number | null;
+  new_users: number | null;
+  returning_users: number | null;
+  conversion_percent: number | null;
+}
+
+export interface MarketingStatsRow extends ConversionMetrics {
   group_value: string;
   clicks: number;
 }
@@ -108,6 +118,16 @@ export interface MarketingStatsResponse {
   page: number;
   total_pages: number;
   total_rows: number;
+  totals: ConversionMetrics;
+  conversion: {
+    status: "ok" | "waiting" | "not_configured" | "stale" | "syncing";
+    tracking_since: string | null;
+    last_sync_at: string | null;
+    pending_events: number;
+    unlinked_starts_all_sources: number | null;
+    window_days: number;
+    timezone: string;
+  };
 }
 
 export interface KnownValuesResponse {

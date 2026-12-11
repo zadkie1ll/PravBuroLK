@@ -211,7 +211,7 @@ class BotStartLinksTests(unittest.TestCase):
         self.assertEqual(redirect.headers["location"], f"{BOT_BASE_URL}?start=start_vk_social_campaign")
         stats = self.client.get("/api/marketing/stats")
         self.assertEqual(stats.status_code, 200, stats.text)
-        self.assertEqual(stats.json()["rows"], [{"group_value": f"{BOT_BASE_URL}?start=start_vk_social_campaign", "clicks": 1}])
+        self.assertEqual([(r["group_value"], r["clicks"]) for r in stats.json()["rows"]], [(f"{BOT_BASE_URL}?start=start_vk_social_campaign", 1)])
 
     def test_source_medium_campaign_and_optional_tags_are_forwarded(self):
         self.source.code = "tiktok-old"

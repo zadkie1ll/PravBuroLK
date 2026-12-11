@@ -100,7 +100,17 @@ class CreateMarketingLinkResponse(BaseModel):
     is_existing: bool
 
 
-class MarketingStatsRow(BaseModel):
+class ConversionMetrics(BaseModel):
+    tracked_clicks: int = 0
+    converted_clicks: int | None = None
+    starts: int | None = None
+    unique_users: int | None = None
+    new_users: int | None = None
+    returning_users: int | None = None
+    conversion_percent: float | None = None
+
+
+class MarketingStatsRow(ConversionMetrics):
     group_value: str
     clicks: int
 
@@ -111,6 +121,8 @@ class MarketingStatsResponse(BaseModel):
     page: int
     total_pages: int
     total_rows: int
+    conversion: dict = {}
+    totals: ConversionMetrics = ConversionMetrics()
 
 
 class KnownValuesResponse(BaseModel):
