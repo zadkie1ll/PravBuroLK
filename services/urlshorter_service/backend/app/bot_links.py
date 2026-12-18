@@ -2,6 +2,11 @@ import re
 
 BOT_BASE_URL = "https://t.me/pravburohelpBot"
 BOT_BLOCK_TITLES = {
+    "flow127": "Instagram: 127",
+    "plus": "Instagram: плюс",
+    "arest": "Instagram: АРЕСТ",
+    "vki": "Instagram: ВКИ",
+    "childrenpack": "Защита детских пособий",
     "paymentguide": "4 способа снизить платёж",
     "consultation": "Консультация",
     "referral": "Реферальная программа",
