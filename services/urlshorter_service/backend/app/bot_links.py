@@ -2,6 +2,7 @@ import re
 
 BOT_BASE_URL = "https://t.me/pravburohelpBot"
 BOT_BLOCK_TITLES = {
+    "paymentguide": "4 способа снизить платёж",
     "consultation": "Консультация",
     "referral": "Реферальная программа",
     "bailiffspack": "Набор против приставов",
