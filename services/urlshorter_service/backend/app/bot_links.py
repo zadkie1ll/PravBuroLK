@@ -2,6 +2,8 @@ import re
 
 BOT_BASE_URL = "https://t.me/pravburohelpBot"
 BOT_BLOCK_TITLES = {
+    "srok": "Instagram ПБ: СРОК",
+    "stassrok": "Станислав: СРОК",
     "stas127": "Станислав: 127",
     "stasplus": "Станислав: плюс",
     "stasarest": "Станислав: АРЕСТ",
