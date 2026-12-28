@@ -15,7 +15,7 @@ from sqlalchemy import case, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..bot_links import BOT_BASE_URL, BOT_BLOCK_TITLES, bot_link_metadata, bot_start_parameter
+from ..bot_links import BOT_BASE_URL, BOT_BLOCK_TITLES, PUBLIC_BOT_BLOCK_KEYS, bot_link_metadata, bot_start_parameter
 from ..auth import require_staff
 from ..config import settings
 from ..conversion import conversion_metrics, coverage
@@ -118,7 +118,7 @@ def get_dictionaries(all_values: bool = False, db: Session = Depends(get_db)):
         med_q = med_q.filter(UtmMedium.is_active.is_(True))
 
     blocks = db.query(BotBlock).filter(
-        BotBlock.key.in_(BOT_BLOCK_TITLES), BotBlock.is_active.is_(True)
+        BotBlock.key.in_(PUBLIC_BOT_BLOCK_KEYS), BotBlock.is_active.is_(True)
     ).all()
     blocks.sort(key=lambda block: list(BOT_BLOCK_TITLES).index(block.key))
     return DictionariesResponse(

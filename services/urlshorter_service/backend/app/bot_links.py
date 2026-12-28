@@ -24,6 +24,15 @@ BOT_BLOCK_TITLES = {
 }
 
 
+# Legacy destinations remain valid for existing links, but are not new content sections.
+LEGACY_ACCOUNT_BLOCKS = {"flow127", "plus", "arest", "vki", "stas127", "stasplus", "stasarest", "stasvki", "stassrok"}
+for _key in LEGACY_ACCOUNT_BLOCKS:
+    BOT_BLOCK_TITLES[_key] = "Срок исковой давности" if _key == "stassrok" else "10 вопросов юристу"
+BOT_BLOCK_TITLES["srok"] = "Срок исковой давности"
+BOT_BLOCK_TITLES["lawyerchecklist"] = "10 вопросов юристу"
+PUBLIC_BOT_BLOCK_KEYS = [key for key in BOT_BLOCK_TITLES if key not in LEGACY_ACCOUNT_BLOCKS]
+
+
 def selected_bot_block(link) -> str | None:
     block = link.bot_block
     if block and block.key in BOT_BLOCK_TITLES and link.destination == f"{BOT_BASE_URL}?start={block.key}":
